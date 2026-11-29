@@ -8,7 +8,7 @@ Add a second GitHub account to your Chapa developer impact badge.
 
 Link your work account, including a GitHub Enterprise Managed User account, to your personal [Chapa profile](https://chapa.thecreativetoken.com). Chapa collects activity from the linked account daily so both accounts are counted on one badge.
 
-<a href="https://chapa.thecreativetoken.com/u/juan294"><img src="https://chapa.thecreativetoken.com/u/juan294/badge.svg" alt="Juan González’s Chapa impact badge" width="360" /></a>
+<a href="https://chapa.thecreativetoken.com/u/juan294"><img src="https://chapa.thecreativetoken.com/u/juan294/badge.svg" alt="Juan González’s Chapa impact badge" width="100%" /></a>
 
 ## Get started
 
