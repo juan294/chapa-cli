@@ -415,6 +415,11 @@ function duplicateProfileLines(result: Extract<LinkResult, { ok: true }>): strin
       return [`Removed the duplicate profile ${result.login}. Its badge and share page now show 'Not on Chapa yet'.`];
     case "failed":
       return [`${result.login} has its own Chapa profile and Chapa could not remove it. Run the same command again.`];
+    case "retained":
+      return [result.duplicateProfileMessage
+        ?? `Chapa kept ${result.login}'s own Chapa profile because it could not verify who owns it.`];
+    case "retired":
+      return [`Your Chapa sign-in changed during the request, so ${result.login}'s own Chapa profile was not removed. Run chapa login, then run the same command again.`];
     case "none":
       return [];
     default:
@@ -516,6 +521,7 @@ async function handleMerge(args: CliArgs): Promise<void> {
         linked: true,
         alsoRegistered: result.alsoRegistered,
         duplicateProfile: result.duplicateProfile,
+        ...(result.duplicateProfileMessage && { duplicateProfileMessage: result.duplicateProfileMessage }),
         collection: result.collection,
         linkStatus: status.ok ? status.link : null,
         ...(needsReconnect && { recoveryCommand: recoveryCommand(result.login) }),

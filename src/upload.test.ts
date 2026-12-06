@@ -163,6 +163,33 @@ describe("linkGitHubAccount", () => {
     });
   });
 
+  // chapa #157: the server keeps a profile it cannot verify, and explains why.
+  it("maps duplicateProfile retained with the server message", async () => {
+    mockFetch.mockResolvedValue(jsonResponse({
+      linked: true, login: "corp_user", alsoRegistered: true, duplicateProfile: "retained",
+      message: "The linked account’s existing Chapa profile was retained because its primary ownership could not be verified.",
+      collection: "queued",
+    }));
+
+    const result = await linkGitHubAccount(linkOptions());
+
+    expect(result).toEqual({
+      ok: true, login: "corp_user", alsoRegistered: true, duplicateProfile: "retained",
+      duplicateProfileMessage: "The linked account’s existing Chapa profile was retained because its primary ownership could not be verified.",
+      collection: "queued",
+    });
+  });
+
+  it("maps duplicateProfile retired and ignores a message that is not a string", async () => {
+    mockFetch.mockResolvedValue(jsonResponse({
+      linked: true, login: "corp_user", alsoRegistered: false, duplicateProfile: "retired", message: 42, collection: "queued",
+    }));
+
+    const result = await linkGitHubAccount(linkOptions());
+
+    expect(result).toEqual({ ok: true, login: "corp_user", alsoRegistered: false, duplicateProfile: "retired", collection: "queued" });
+  });
+
   it("leaves duplicateProfile undefined for an older server, an unknown value or a wrong type", async () => {
     for (const value of [undefined, "deleted", true, 1, null]) {
       mockFetch.mockResolvedValue(jsonResponse({

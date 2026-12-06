@@ -42,9 +42,11 @@ export interface ServerFailure {
 
 /**
  * What the server did with the linked login's own Chapa profile. Absent on a
- * server that predates link-time removal.
+ * server that predates link-time removal. `retained`: the server kept a
+ * profile whose ownership it could not verify (with a `message`). `retired`:
+ * the owner's Chapa sign-in changed during the request, so nothing was removed.
  */
-type DuplicateProfile = "none" | "removed" | "failed";
+type DuplicateProfile = "none" | "removed" | "retained" | "retired" | "failed";
 
 export type LinkResult =
   | {
@@ -54,6 +56,8 @@ export type LinkResult =
     /** A profile for the linked login still exists after the request. */
     alsoRegistered: boolean;
     duplicateProfile?: DuplicateProfile;
+    /** The server's explanation for `retained`, when it sends one. */
+    duplicateProfileMessage?: string;
     collection: "queued" | "deferred";
   }
   | ServerFailure;
@@ -137,7 +141,7 @@ async function callServer(
 }
 
 function isDuplicateProfile(value: unknown): value is DuplicateProfile {
-  return value === "none" || value === "removed" || value === "failed";
+  return value === "none" || value === "removed" || value === "retained" || value === "retired" || value === "failed";
 }
 
 /** Link a secondary GitHub account to the logged-in Chapa profile. */
@@ -148,7 +152,7 @@ export async function linkGitHubAccount(opts: LinkOptions): Promise<LinkResult> 
   });
   if (!res.ok) return unsupportedOn404(res);
 
-  const { linked, owner, login, alsoRegistered, duplicateProfile, collection } = res.data;
+  const { linked, owner, login, alsoRegistered, duplicateProfile, message, collection } = res.data;
   if (linked !== true || typeof login !== "string") {
     return { ok: false, status: res.status, message: UNEXPECTED_RESPONSE };
   }
@@ -158,6 +162,7 @@ export async function linkGitHubAccount(opts: LinkOptions): Promise<LinkResult> 
     login,
     alsoRegistered: alsoRegistered === true,
     ...(isDuplicateProfile(duplicateProfile) && { duplicateProfile }),
+    ...(duplicateProfile === "retained" && typeof message === "string" && message.trim() !== "" && { duplicateProfileMessage: message.trim() }),
     collection: collection === "deferred" ? "deferred" : "queued",
   };
 }

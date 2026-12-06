@@ -195,6 +195,52 @@ describe("chapa merge links a secondary GitHub account", () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
+  it("200 with duplicateProfile retained: explains why the profile was kept, with no support note, and exits 0", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({
+        ...LINKED, alsoRegistered: true, duplicateProfile: "retained",
+        message: "The linked account’s existing Chapa profile was retained because its primary ownership could not be verified.",
+      }))
+      .mockResolvedValueOnce(jsonResponse(STATUS_OK));
+
+    await runCli(mergeArgs(), telemetrySent);
+
+    expect(allOutput()).toContain(
+      "The linked account’s existing Chapa profile was retained because its primary ownership could not be verified.",
+    );
+    expect(allOutput()).not.toContain("ask support");
+    expect(allOutput()).not.toContain("also has its own Chapa profile");
+    expect(allOutput()).not.toContain("Run the same command again");
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it("200 with duplicateProfile retained and no message: prints the CLI's own explanation", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ ...LINKED, alsoRegistered: true, duplicateProfile: "retained" }))
+      .mockResolvedValueOnce(jsonResponse(STATUS_OK));
+
+    await runCli(mergeArgs(), telemetrySent);
+
+    expect(allOutput()).toContain(
+      "Chapa kept corp_user's own Chapa profile because it could not verify who owns it.",
+    );
+    expect(allOutput()).not.toContain("ask support");
+  });
+
+  it("200 with duplicateProfile retired: asks the user to sign in again and repeat the command", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ ...LINKED, alsoRegistered: false, duplicateProfile: "retired" }))
+      .mockResolvedValueOnce(jsonResponse(STATUS_OK));
+
+    await runCli(mergeArgs(), telemetrySent);
+
+    expect(allOutput()).toContain(
+      "Your Chapa sign-in changed during the request, so corp_user's own Chapa profile was not removed. Run chapa login, then run the same command again.",
+    );
+    expect(allOutput()).not.toContain("ask support");
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
   it("200 with duplicateProfile none prints no profile note", async () => {
     mockFetch
       .mockResolvedValueOnce(jsonResponse(LINKED))
