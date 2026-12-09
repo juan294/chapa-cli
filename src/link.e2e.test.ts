@@ -195,6 +195,52 @@ describe("chapa merge links a secondary GitHub account", () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
+  it("200 with duplicateProfile retained: explains why the profile was kept, with no support note, and exits 0", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({
+        ...LINKED, alsoRegistered: true, duplicateProfile: "retained",
+        message: "The linked account’s existing Chapa profile was retained because its primary ownership could not be verified.",
+      }))
+      .mockResolvedValueOnce(jsonResponse(STATUS_OK));
+
+    await runCli(mergeArgs(), telemetrySent);
+
+    expect(allOutput()).toContain(
+      "The linked account’s existing Chapa profile was retained because its primary ownership could not be verified.",
+    );
+    expect(allOutput()).not.toContain("ask support");
+    expect(allOutput()).not.toContain("also has its own Chapa profile");
+    expect(allOutput()).not.toContain("Run the same command again");
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it("200 with duplicateProfile retained and no message: prints the CLI's own explanation", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ ...LINKED, alsoRegistered: true, duplicateProfile: "retained" }))
+      .mockResolvedValueOnce(jsonResponse(STATUS_OK));
+
+    await runCli(mergeArgs(), telemetrySent);
+
+    expect(allOutput()).toContain(
+      "Chapa kept corp_user's own Chapa profile because it could not verify who owns it.",
+    );
+    expect(allOutput()).not.toContain("ask support");
+  });
+
+  it("200 with duplicateProfile retired: asks the user to sign in again and repeat the command", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ ...LINKED, alsoRegistered: false, duplicateProfile: "retired" }))
+      .mockResolvedValueOnce(jsonResponse(STATUS_OK));
+
+    await runCli(mergeArgs(), telemetrySent);
+
+    expect(allOutput()).toContain(
+      "Your Chapa sign-in changed during the request, so corp_user's own Chapa profile was not removed. Run chapa login, then run the same command again.",
+    );
+    expect(allOutput()).not.toContain("ask support");
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
   it("200 with duplicateProfile none prints no profile note", async () => {
     mockFetch
       .mockResolvedValueOnce(jsonResponse(LINKED))
@@ -233,6 +279,19 @@ describe("chapa merge links a secondary GitHub account", () => {
       "corp_user also has its own Chapa profile; ask support to remove it to avoid a duplicate.",
     );
     expect(allOutput()).toContain("next daily run");
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it("200 from an older server (no duplicateProfile) without alsoRegistered: prints no profile note", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse(OLDER_SERVER_LINKED))
+      .mockResolvedValueOnce(jsonResponse(STATUS_OK));
+
+    await runCli(mergeArgs(), telemetrySent);
+
+    expect(allOutput()).toContain("Linked corp_user to juan294");
+    expect(allOutput()).not.toContain("has its own Chapa profile");
+    expect(allOutput()).not.toContain("duplicate profile");
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
@@ -413,6 +472,17 @@ describe("chapa merge links a secondary GitHub account", () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
+  it("--json success with a failed status read: reports linkStatus null and exits 0", async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse(LINKED))
+      .mockResolvedValueOnce(jsonResponse({ error: "unavailable" }, 503));
+
+    await runCli(mergeArgs("--json"), telemetrySent);
+
+    expect(stdoutJson()).toEqual(expect.objectContaining({ success: true, linked: true, linkStatus: null }));
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
   it("--json failure: writes the code, message, scopes and recovery command, and exits 1", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({
       error: "token_rejected",
@@ -516,6 +586,16 @@ describe("chapa unlink", () => {
 
     expect(allOutput()).toContain("No second GitHub account was linked to juan294.");
     expect(allOutput()).not.toContain("Unlinked");
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it("says nothing was linked without an owner when neither the server nor the config names one", async () => {
+    mockLoadConfig.mockReturnValue({ token: CLI_TOKEN, server: SERVER });
+    mockFetch.mockResolvedValueOnce(jsonResponse({ success: true, linked: false, wasLinked: false }));
+
+    await runCli(["unlink"], outputSeen);
+
+    expect(allOutput()).toContain("No second GitHub account was linked.");
     expect(exitSpy).not.toHaveBeenCalled();
   });
 

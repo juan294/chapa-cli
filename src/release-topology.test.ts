@@ -4,10 +4,13 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
-const releaseCommand = readFileSync(
-  `${repoRoot}.claude/commands/release.md`,
-  "utf8",
-);
+const releaseOverlayFile = ".rpi/project/rpi-release.md";
+const releaseOverlay = readFileSync(`${repoRoot}${releaseOverlayFile}`, "utf8");
+const releaseSources = [
+  ".claude/skills/rpi-release/SKILL.md",
+  ".agents/skills/rpi-release/SKILL.md",
+  releaseOverlayFile,
+].map((file) => [file, readFileSync(`${repoRoot}${file}`, "utf8")] as const);
 const claudeGuidance = readFileSync(`${repoRoot}CLAUDE.md`, "utf8");
 const deploymentSkill = readFileSync(
   `${repoRoot}.claude/skills/deployment-safety/SKILL.md`,
@@ -15,13 +18,21 @@ const deploymentSkill = readFileSync(
 );
 
 describe("develop-to-main release topology", () => {
-  it("promotes releases with a merge commit and rejects squash promotion", () => {
-    const developFlow = releaseCommand.slice(
-      releaseCommand.indexOf("### Develop-based flow"),
+  it("promotes releases with a merge commit in the rpi-release overlay", () => {
+    const start = releaseOverlay.indexOf("\n## Procedure\n");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const next = releaseOverlay.indexOf("\n## ", start + 1);
+    const developFlow = releaseOverlay.slice(
+      start,
+      next === -1 ? undefined : next,
     );
 
-    expect(developFlow).toContain("gh pr merge --merge --auto");
+    expect(developFlow).toContain("gh pr merge --merge");
     expect(developFlow).not.toMatch(/gh pr merge --squash\b/);
+  });
+
+  it.each(releaseSources)("rejects squash promotion in %s", (_file, text) => {
+    expect(text).not.toMatch(/gh pr merge --squash\b/);
   });
 
   it("documents merge commits for releases and squash merges for features", () => {

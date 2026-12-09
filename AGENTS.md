@@ -29,8 +29,7 @@ When the user invokes an RPI workflow such as `/rpi-research`,
 3. Follow it as the workflow spec for this task.
 4. Keep all outputs in the repository locations required by that skill.
 
-The retained `/release` command is a legacy explicit-only alias. Prefer
-`/rpi-release`. If a workflow references a plan path or research path, read that
+If a workflow references a plan path or research path, read that
 document fully before doing anything else.
 
 ## Harness Translation
@@ -153,6 +152,7 @@ A new remote action needs authorization after the complete local gates pass.
   owned files, evidence/output, resource budget and terminal condition for each
   assignment. Missing required results remain coverage gaps until resolved.
 - Never write documents with placeholder values.
+- Before allocating local task services or reporting their cleanup, read `.rpi/rules/resource-lifecycle.md`. Release owned disposable resources within authorization or record a retained-resource handoff before task/worktree completion; report cleanup failures explicitly. A worktree or name prefix does not prove database ownership.
 - Exhaust all tools before suggesting manual steps --
   check CLI tools, shell commands, MCP servers, and file tools
   before escalating to the user.
@@ -182,8 +182,15 @@ efficiency. Track its findings with the other audit results; resolve security
 and infrastructure findings through the same review, repair and verification
 loop. Preserve all required audit domains regardless of staffing.
 
-Resolve every confirmed actionable finding before acceptance. Reject false
-positives with evidence. Strategic findings needing a new architectural decision
+Release verification is proportional. Wave A's truthful local gate applies to
+every release; Wave B exploratory charters and Waves C-H run only when the
+project's release profile selects them, one Wave B round per candidate.
+
+Resolve every confirmed actionable finding before acceptance. For an S3 or S4
+finding (below S1/S2: data loss, a security boundary breach, a broken core
+workflow or a normal-use defect with no workaround), an owner-approved accepted
+known issue, recorded with its severity and reason, is a valid disposition; fix
+it in a later release. Reject false positives with evidence. Strategic findings needing a new architectural decision
 receive explicit local dispositions and owner review; external issue creation
 requires authorization. Never silently discard a finding.
 
@@ -208,6 +215,7 @@ root-to-current-directory instruction chain. Preserve project-specific overrides
 
 | Task or path | Required resource | Essential constraint |
 | --- | --- | --- |
+| Docker, local stacks, database tests, task services or resource cleanup (even without a Dockerfile) | `.rpi/rules/resource-lifecycle.md` | Prove ownership; finish disposable lifecycles; preserve shared/recovery data and report retained resources. |
 | Deployment, CI, release or infrastructure configuration | `.rpi/rules/deployment-safety.md` | Local gates first; no Vercel Preview; production needs authorization. |
 | SQL, Supabase migrations, schema, data access or database tests | `.rpi/rules/supabase.md` | Reset/test locally; privileges and RLS are distinct; remote targets need authorization. |
 | Behavioral changes, tests, fixtures and validation | `.rpi/rules/testing.md` | TDD for behavioral code; every required check must run and pass. |
