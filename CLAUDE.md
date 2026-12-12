@@ -111,7 +111,7 @@ publishing with an opaque 401 until `npm trust github chapa-cli` is re-run.
 - Never commit tokens or credentials
 - EMU (linked account) tokens are passed via CLI flags or environment variables and never stored locally, logged or put in telemetry. They are sent once, only in the JSON body of `POST /api/github-linked` (never in a header); the Chapa server stores them encrypted
 - Personal auth tokens are stored in `~/.chapa/credentials.json` with user-only permissions
-- The `--insecure` flag exists for corporate TLS interception but should not be used outside that context
+- Reject the retired `--insecure` flag. Keep certificate and hostname checks enabled. For a private CA, start a new process with `NODE_EXTRA_CA_CERTS` set to the trusted organization PEM file.
 
 ## Language & Tone
 

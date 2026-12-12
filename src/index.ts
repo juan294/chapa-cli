@@ -1,4 +1,5 @@
 import { parseArgs, DEFAULT_SERVER } from "./cli.js";
+import { assertTrustedServer, TlsUsageError } from "./trust.js";
 import type { CliArgs } from "./cli.js";
 import { loadConfig, deleteConfig } from "./config.js";
 import { createLogger } from "./logger.js";
@@ -43,15 +44,9 @@ Options:
   --server <url>          Chapa server URL (default: https://chapa.thecreativetoken.com)
   --verbose               Show detailed debug output and timings
   --json                  Output result as JSON (for scripting)
-  --insecure              Skip TLS certificate verification (corporate networks)
   --version, -v           Show version number
   --help, -h              Show this help message
 `;
-
-/** Use explicit --server if set, otherwise fall back to saved config, otherwise default. */
-function resolveServerUrl(args: Pick<CliArgs, "server" | "serverExplicit">, configServer?: string): string {
-  return args.serverExplicit ? args.server : (configServer ?? args.server);
-}
 
 /** Sentinel error for known CLI error exits (validation failures, expected errors). */
 class CliError extends Error {
@@ -97,60 +92,20 @@ function deleteSavedConfig(): boolean {
   }
 }
 
-function isLoopbackHost(hostname: string): boolean {
-  return hostname === "localhost"
-    || hostname.endsWith(".localhost")
-    || hostname === "127.0.0.1"
-    || hostname === "::1"
-    || hostname === "[::1]";
-}
-
-function assertTrustedServer(serverUrl: string): void {
-  let parsed: URL;
-  try {
-    parsed = new URL(serverUrl);
-  } catch {
-    throw new CliError(`Invalid server URL: ${serverUrl}`);
-  }
-
-  if (parsed.protocol === "https:") {
-    return;
-  }
-
-  if (parsed.protocol === "http:" && isLoopbackHost(parsed.hostname)) {
-    return;
-  }
-
-  throw new CliError(
-    `Refusing to send credentials or stats to insecure server ${serverUrl}. Use HTTPS, or http://localhost only for local development.`,
-  );
-}
-
-function assertTrustedServerOrThrow(
-  log: Pick<Logger, "error">,
-  serverUrl: string,
-): void {
-  try {
-    assertTrustedServer(serverUrl);
-  } catch (err) {
-    const message = errorMessage(err);
-    log.error(`Error: ${message}`);
-    throw err;
-  }
-}
-
-function warnIfUsingSavedServer(
+function resolveServerUrl(
   log: Pick<Logger, "warn">,
-  args: Pick<CliArgs, "serverExplicit">,
+  args: Pick<CliArgs, "serverExplicit" | "server">,
   configServer?: string,
-): void {
-  if (args.serverExplicit || !configServer || configServer === DEFAULT_SERVER) {
-    return;
+): string {
+  // Explicit and default URLs passed preflight. Check a saved one before logging or using it.
+  if (args.serverExplicit || configServer === undefined) return args.server;
+  assertTrustedServer(configServer);
+  if (configServer !== DEFAULT_SERVER) {
+    log.warn(
+      `Using saved server ${new URL(configServer).origin} from ~/.chapa/credentials.json. Pass --server ${DEFAULT_SERVER} to use production.`,
+    );
   }
-
-  log.warn(
-    `Using saved server ${configServer} from ~/.chapa/credentials.json. Pass --server ${DEFAULT_SERVER} to use production.`,
-  );
+  return configServer;
 }
 
 // ── Command Handlers ──────────────────────────────────────────────────────
@@ -163,7 +118,7 @@ async function handleLogin(args: CliArgs): Promise<void> {
 
   try {
     const { login } = await import("./login.js");
-    await login(args.server, { verbose: args.verbose, insecure: args.insecure });
+    await login(args.server, { verbose: args.verbose });
     succeeded = true;
   } catch (err) {
     caught = err;
@@ -173,7 +128,7 @@ async function handleLogin(args: CliArgs): Promise<void> {
     throw err;
   } finally {
     const totalMs = round(Date.now() - startedAt);
-    emitTelemetry(args.server, {
+    queueTelemetry(args.server, {
       operationId,
       command: "login",
       stage: succeeded ? "complete" : "auth",
@@ -182,7 +137,7 @@ async function handleLogin(args: CliArgs): Promise<void> {
       stats: EMPTY_TELEMETRY_STATS,
       timing: { totalMs, authMs: totalMs },
       cliVersion: VERSION,
-    }, { insecure: args.insecure });
+    });
   }
 }
 
@@ -209,12 +164,10 @@ async function handleInsights(
   log.time("total");
 
   const config = loadSavedConfigOrThrow(log);
-  warnIfUsingSavedServer(log, args, config?.server);
+  const serverUrl = resolveServerUrl(log, args, config?.server);
   const handle = args.handle ?? config?.handle;
   const authToken = args.token ?? config?.token;
-  const serverUrl = resolveServerUrl(args, config?.server);
   const operationId = randomUUID();
-  assertTrustedServerOrThrow(log, serverUrl);
   let parseMs = 0;
   let uploadMs = 0;
   let totalMs = 0;
@@ -282,13 +235,12 @@ async function handleInsights(
       token: authToken,
       serverUrl,
       logger: log,
-      insecure: args.insecure,
     });
     uploadMs = log.timeEnd("upload");
 
     // Trigger recalculate (non-blocking, fire-and-forget)
     if (result.success) {
-      insightsModule.queueRecalculate(serverUrl, authToken, { insecure: args.insecure });
+      insightsModule.queueRecalculate(serverUrl, authToken);
     }
 
     totalMs = log.timeEnd("total");
@@ -340,7 +292,7 @@ async function handleInsights(
     }
     totalMs = totalMs || log.timeEnd("total");
   } finally {
-    emitTelemetry(serverUrl, {
+    queueTelemetry(serverUrl, {
       operationId,
       command: "insights",
       stage: telemetryStage,
@@ -358,7 +310,7 @@ async function handleInsights(
         uploadMs: round(uploadMs),
       },
       cliVersion: VERSION,
-    }, { insecure: args.insecure });
+    });
   }
 
   if (caught) {
@@ -435,12 +387,10 @@ async function handleMerge(args: CliArgs): Promise<void> {
 
   // Load saved config for handle and token fallback
   const config = loadSavedConfigOrThrow(log);
-  warnIfUsingSavedServer(log, args, config?.server);
+  const serverUrl = resolveServerUrl(log, args, config?.server);
 
   const handle = args.handle ?? config?.handle;
   const emuHandle = args.emuHandle;
-  const serverUrl = resolveServerUrl(args, config?.server);
-  assertTrustedServerOrThrow(log, serverUrl);
   const operationId = randomUUID();
   let uploadMs = 0;
   let totalMs = 0;
@@ -474,7 +424,7 @@ async function handleMerge(args: CliArgs): Promise<void> {
     throw new CliError("Not authenticated");
   }
 
-  const server = { serverUrl, authToken, insecure: args.insecure, logger: log };
+  const server = { serverUrl, authToken, logger: log };
 
   try {
     log.info(`Linking GitHub account ${emuHandle} on ${serverUrl}...`);
@@ -546,7 +496,7 @@ async function handleMerge(args: CliArgs): Promise<void> {
       telemetryErrorCategory = classifyError(errorMessage(err));
     }
   } finally {
-    emitTelemetry(serverUrl, {
+    queueTelemetry(serverUrl, {
       operationId,
       command: "merge",
       stage: telemetryStage,
@@ -563,7 +513,7 @@ async function handleMerge(args: CliArgs): Promise<void> {
         totalMs: round(totalMs || log.timeEnd("total")),
       },
       cliVersion: VERSION,
-    }, { insecure: args.insecure });
+    });
   }
 
   if (caught) {
@@ -574,10 +524,8 @@ async function handleMerge(args: CliArgs): Promise<void> {
 async function handleUnlink(args: CliArgs): Promise<void> {
   const log = createLogger({ verbose: args.verbose, json: args.json });
   const config = loadSavedConfigOrThrow(log);
-  warnIfUsingSavedServer(log, args, config?.server);
+  const serverUrl = resolveServerUrl(log, args, config?.server);
   const handle = args.handle ?? config?.handle;
-  const serverUrl = resolveServerUrl(args, config?.server);
-  assertTrustedServerOrThrow(log, serverUrl);
 
   const authToken = args.token ?? config?.token;
   if (!authToken) {
@@ -585,7 +533,7 @@ async function handleUnlink(args: CliArgs): Promise<void> {
     throw new CliError("Not authenticated");
   }
 
-  const result = await unlinkGitHubAccount({ serverUrl, authToken, insecure: args.insecure, logger: log });
+  const result = await unlinkGitHubAccount({ serverUrl, authToken, logger: log });
 
   if (args.json) {
     process.stdout.write(JSON.stringify(result.ok
@@ -615,10 +563,6 @@ async function handleUnlink(args: CliArgs): Promise<void> {
   }
 }
 
-function emitTelemetry(serverUrl: string, payload: TelemetryPayload, opts?: { insecure?: boolean }): void {
-  queueTelemetry(serverUrl, payload, opts);
-}
-
 // ── Main Dispatcher ───────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
@@ -641,18 +585,9 @@ async function main(): Promise<void> {
     throw new CliError(`Unknown command '${args.unknownCommand}'`);
   }
 
-  if (args.insecure) {
-    console.warn("\n⚠ TLS certificate verification disabled for the Chapa server (--insecure).");
-    console.warn("  Use only on corporate networks with TLS interception.\n");
-  }
+  if (args.command && args.command !== "logout") assertTrustedServer(args.server);
 
   if (args.command === "login") {
-    try {
-      assertTrustedServer(args.server);
-    } catch (err) {
-      console.error(`Error: ${errorMessage(err)}`);
-      throw err;
-    }
     await handleLogin(args);
     return;
   }
@@ -692,7 +627,9 @@ function round(n: number): number {
 main().catch((err: unknown) => {
   // CliError messages are already printed by the handlers above;
   // only print for unexpected errors.
-  if (!(err instanceof CliError)) {
+  if (err instanceof TlsUsageError && process.argv.slice(2).includes("--json")) {
+    process.stdout.write(JSON.stringify({ success: false, code: "TLS_USAGE", error: err.message, cliVersion: VERSION }) + "\n");
+  } else if (!(err instanceof CliError)) {
     console.error(errorMessage(err));
   }
   process.exit(1);

@@ -34,7 +34,6 @@ describe("parseArgs edge cases", () => {
         server: undefined,
         verbose: undefined,
         json: undefined,
-        insecure: undefined,
         version: undefined,
         help: undefined,
       },
@@ -51,7 +50,7 @@ describe("parseArgs edge cases", () => {
     expect(args.serverExplicit).toBe(false);
     expect(args.verbose).toBe(false);
     expect(args.json).toBe(false);
-    expect(args.insecure).toBe(false);
+    expect(args).not.toHaveProperty("insecure");
     expect(args.version).toBe(false);
     expect(args.help).toBe(false);
   });

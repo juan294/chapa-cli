@@ -306,38 +306,19 @@ describe("login", () => {
     expect(mockSaveConfig).toHaveBeenCalledOnce();
   });
 
-  it("never mutates NODE_TLS_REJECT_UNAUTHORIZED — scoping is per-request in http.ts", async () => {
-    // TLS bypass is per-request in http.ts (withInsecureTls), not in login().
-    // Verify login() does NOT touch the env var.
-    const originalVal = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-
-    const warnSpy = vi.spyOn(console, "warn");
-    vi.mocked(fetch).mockResolvedValue(
-      new Response(
-        JSON.stringify({ status: "approved", token: "t", handle: "h" }),
-        { status: 200 },
-      ),
-    );
-
-    const p = login("https://example.com", loginOpts({ insecure: true }));
-    await advancePoll();
-    await p;
-
-    // login() should NOT have set NODE_TLS_REJECT_UNAUTHORIZED
-    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
-
-    // login() should NOT print TLS warning (index.ts does that)
-    const allWarns = warnSpy.mock.calls.map(c => c.join(" ")).join("\n");
-    expect(allWarns).not.toContain("TLS certificate verification disabled");
-
-    if (originalVal !== undefined) {
-      process.env.NODE_TLS_REJECT_UNAUTHORIZED = originalVal;
+  it("rejects inherited disabled verification before device authorization", async () => {
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    try {
+      await expect(login("https://example.com", loginOpts())).rejects.toThrow("NODE_EXTRA_CA_CERTS");
+      expect(mockWaitForEnter).not.toHaveBeenCalled();
+      expect(mockOpenBrowser).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
     }
-    warnSpy.mockRestore();
   });
 
-  it("suggests --insecure when TLS error is detected", async () => {
+  it("explains trusted CA setup when TLS error is detected", async () => {
     const errorSpy = vi.spyOn(console, "error");
     let callCount = 0;
     vi.mocked(fetch).mockImplementation(async () => {
@@ -357,12 +338,13 @@ describe("login", () => {
     await p;
 
     const allErrors = errorSpy.mock.calls.map(c => c.join(" ")).join("\n");
-    expect(allErrors).toContain("--insecure");
-    expect(allErrors).toContain("corporate network");
+    expect(allErrors).toContain("NODE_EXTRA_CA_CERTS");
+    expect(allErrors).not.toContain("--insecure");
+    expect(allErrors).toContain("trusted");
     errorSpy.mockRestore();
   });
 
-  it("suggests --insecure for CERT_HAS_EXPIRED errors", async () => {
+  it("explains trusted CA setup for CERT_HAS_EXPIRED errors", async () => {
     const errorSpy = vi.spyOn(console, "error");
     let callCount = 0;
     vi.mocked(fetch).mockImplementation(async () => {
@@ -382,7 +364,8 @@ describe("login", () => {
     await p;
 
     const allErrors = errorSpy.mock.calls.map(c => c.join(" ")).join("\n");
-    expect(allErrors).toContain("--insecure");
+    expect(allErrors).toContain("NODE_EXTRA_CA_CERTS");
+    expect(allErrors).not.toContain("--insecure");
     errorSpy.mockRestore();
   });
 
@@ -410,7 +393,7 @@ describe("login", () => {
     errorSpy.mockRestore();
   });
 
-  it("verbose mode shows root cause from error.cause chain", async () => {
+  it("verbose mode reports certificate failures without raw peer details", async () => {
     const errorSpy = vi.spyOn(console, "error");
     let callCount = 0;
     vi.mocked(fetch).mockImplementation(async () => {
@@ -432,11 +415,11 @@ describe("login", () => {
     await p;
 
     const allErrors = errorSpy.mock.calls.map(c => c.join(" ")).join("\n");
-    expect(allErrors).toContain("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
+    expect(allErrors).toContain("TLS certificate verification failed");
     errorSpy.mockRestore();
   });
 
-  it("suggests --insecure when TLS error is nested in error.cause", async () => {
+  it("explains trusted CA setup when TLS error is nested in error.cause", async () => {
     const errorSpy = vi.spyOn(console, "error");
     let callCount = 0;
     vi.mocked(fetch).mockImplementation(async () => {
@@ -458,12 +441,13 @@ describe("login", () => {
     await p;
 
     const allErrors = errorSpy.mock.calls.map(c => c.join(" ")).join("\n");
-    expect(allErrors).toContain("--insecure");
-    expect(allErrors).toContain("corporate network");
+    expect(allErrors).toContain("NODE_EXTRA_CA_CERTS");
+    expect(allErrors).not.toContain("--insecure");
+    expect(allErrors).toContain("trusted");
     errorSpy.mockRestore();
   });
 
-  it("suggests --insecure for human-readable TLS messages with error code", async () => {
+  it("explains trusted CA setup for human-readable TLS messages with error code", async () => {
     const errorSpy = vi.spyOn(console, "error");
     let callCount = 0;
     vi.mocked(fetch).mockImplementation(async () => {
@@ -488,12 +472,13 @@ describe("login", () => {
     await p;
 
     const allErrors = errorSpy.mock.calls.map(c => c.join(" ")).join("\n");
-    expect(allErrors).toContain("--insecure");
+    expect(allErrors).toContain("NODE_EXTRA_CA_CERTS");
+    expect(allErrors).not.toContain("--insecure");
     expect(allErrors).toContain("self-signed certificate");
     errorSpy.mockRestore();
   });
 
-  it("suggests --insecure for human-readable TLS message without code property", async () => {
+  it("explains trusted CA setup for human-readable TLS message without code property", async () => {
     const errorSpy = vi.spyOn(console, "error");
     let callCount = 0;
     vi.mocked(fetch).mockImplementation(async () => {
@@ -516,7 +501,8 @@ describe("login", () => {
     await p;
 
     const allErrors = errorSpy.mock.calls.map(c => c.join(" ")).join("\n");
-    expect(allErrors).toContain("--insecure");
+    expect(allErrors).toContain("NODE_EXTRA_CA_CERTS");
+    expect(allErrors).not.toContain("--insecure");
     errorSpy.mockRestore();
   });
 
@@ -558,38 +544,6 @@ describe("login", () => {
     expect(mockOpenBrowser).not.toHaveBeenCalled();
     expect(mockWaitForEnter).not.toHaveBeenCalled();
     logSpy.mockRestore();
-  });
-
-  it("does not suggest --insecure when insecure is already enabled", async () => {
-    const errorSpy = vi.spyOn(console, "error");
-    const originalVal = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    let callCount = 0;
-    vi.mocked(fetch).mockImplementation(async () => {
-      callCount++;
-      if (callCount === 1) {
-        throw new Error("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
-      }
-      return new Response(
-        JSON.stringify({ status: "approved", token: "t", handle: "h" }),
-        { status: 200 },
-      );
-    });
-
-    const p = login("https://example.com", loginOpts({ insecure: true }));
-    await advancePoll();
-    await advancePoll();
-    await p;
-
-    const allErrors = errorSpy.mock.calls.map(c => c.join(" ")).join("\n");
-    // Should NOT suggest --insecure since it's already enabled
-    expect(allErrors).not.toContain("try: chapa login --insecure");
-    errorSpy.mockRestore();
-
-    if (originalVal === undefined) {
-      delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    } else {
-      process.env.NODE_TLS_REJECT_UNAUTHORIZED = originalVal;
-    }
   });
 
   it("rejects with an expired-session error", { timeout: 10000 }, async () => {

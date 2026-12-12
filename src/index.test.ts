@@ -95,7 +95,6 @@ function defaultArgs(overrides: Record<string, unknown> = {}) {
     serverExplicit: false,
     verbose: false,
     json: false,
-    insecure: false,
     version: false,
     help: false,
     ...overrides,
@@ -297,66 +296,23 @@ describe("index.ts command dispatch", () => {
     expect(JSON.parse(written).success).toBe(true);
   });
 
-  // ── --insecure ───────────────────────────────────────────────────────
-
-  it("does not globally set NODE_TLS_REJECT_UNAUTHORIZED when --insecure is used", async () => {
-    const originalVal = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-
-    mockParseArgs.mockReturnValue(defaultArgs({ command: "login", insecure: true }));
-
-    await runMain();
-
-    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
-
-    const allWarns = spyOutput(warnSpy);
-    expect(allWarns).toContain("--insecure");
-    expect(allWarns).toContain("Chapa server");
-    expect(allWarns).not.toContain("GitHub API calls");
-
-    // Restore
-    if (originalVal !== undefined) {
-      process.env.NODE_TLS_REJECT_UNAUTHORIZED = originalVal;
-    } else {
-      delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+  it.each(["login", "merge", "unlink", "insights"])("stops %s before credentials, browser or telemetry if verification is disabled", async (command) => {
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    try {
+      mockParseArgs.mockReturnValue(defaultArgs({ command }));
+      await runMain();
+      expect(mockExit).toHaveBeenCalledWith(1);
+      expect(spyOutput(errorSpy)).toMatch(/NODE_TLS_REJECT_UNAUTHORIZED.*NODE_EXTRA_CA_CERTS/);
+      expect(mockLoadConfig).not.toHaveBeenCalled();
+      expect(mockResolveToken).not.toHaveBeenCalled();
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockReadFileSync).not.toHaveBeenCalled();
+      expect(mockQueueTelemetry).not.toHaveBeenCalled();
+      expect(mockQueueRecalculate).not.toHaveBeenCalled();
+      expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBe("0");
+    } finally {
+      vi.unstubAllEnvs();
     }
-  });
-
-  it("does not set NODE_TLS_REJECT_UNAUTHORIZED when --insecure is not used", async () => {
-    const originalVal = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-
-    mockParseArgs.mockReturnValue(defaultArgs({ command: "login", insecure: false }));
-
-    await runMain();
-
-    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
-
-    // Restore
-    if (originalVal !== undefined) {
-      process.env.NODE_TLS_REJECT_UNAUTHORIZED = originalVal;
-    }
-  });
-
-  it("forwards insecure: true to linkGitHubAccount on merge", async () => {
-    mockParseArgs.mockReturnValue(
-      defaultArgs({
-        command: "merge",
-        emuHandle: "foo",
-        handle: "juan294",
-        token: "auth-tok",
-        insecure: true,
-      }),
-    );
-    mockLoadConfig.mockReturnValue(null);
-    mockResolveToken.mockReturnValue("emu-tok");
-    mockLinkGitHubAccount.mockResolvedValue(linkSuccess());
-
-    await runMain();
-
-    expect(mockLinkGitHubAccount).toHaveBeenCalledWith(
-      expect.objectContaining({ insecure: true }),
-    );
   });
 
   // ── login command ────────────────────────────────────────────────────
@@ -368,7 +324,7 @@ describe("index.ts command dispatch", () => {
 
     expect(mockLogin).toHaveBeenCalledWith(
       "https://chapa.thecreativetoken.com",
-      { verbose: true, insecure: false },
+      { verbose: true },
     );
     expect(mockExit).not.toHaveBeenCalled();
   });
@@ -387,7 +343,6 @@ describe("index.ts command dispatch", () => {
         errorCategory: undefined,
         timing: expect.objectContaining({ authMs: expect.any(Number), totalMs: expect.any(Number) }),
       }),
-      expect.anything(),
     );
   });
 
@@ -440,7 +395,6 @@ describe("index.ts command dispatch", () => {
         errorCategory: "network",
         timing: expect.objectContaining({ authMs: expect.any(Number), totalMs: expect.any(Number) }),
       }),
-      expect.anything(),
     );
   });
 
@@ -634,7 +588,6 @@ describe("index.ts command dispatch", () => {
         targetHandle: "juan294",
         sourceHandle: "corp_user",
       }),
-      expect.anything(),
     );
     expect(mockQueueTelemetry).toHaveBeenCalledTimes(1);
   });
@@ -659,7 +612,6 @@ describe("index.ts command dispatch", () => {
     expect(mockLinkGitHubAccount).toHaveBeenCalledWith({
       serverUrl: "https://chapa.thecreativetoken.com",
       authToken: "auth-tok",
-      insecure: false,
       logger: mockLogger,
       login: "corp_user",
       githubToken: "emu-tok",
@@ -716,7 +668,6 @@ describe("index.ts command dispatch", () => {
         timing: expect.objectContaining({ uploadMs: expect.any(Number), totalMs: expect.any(Number) }),
         cliVersion: expect.any(String),
       }),
-      expect.anything(),
     );
     expect(mockQueueTelemetry).toHaveBeenCalledTimes(1);
   });
@@ -843,7 +794,7 @@ describe("index.ts command dispatch", () => {
 
     expect(mockExit).toHaveBeenCalledWith(1);
     expect(mockLinkGitHubAccount).not.toHaveBeenCalled();
-    const output = loggerOutput(mockLogger.error);
+    const output = spyOutput(errorSpy);
     expect(output).toContain("HTTPS");
     expect(output).toContain("localhost");
   });
@@ -935,7 +886,7 @@ describe("index.ts command dispatch", () => {
 
     expect(mockExit).toHaveBeenCalledWith(1);
     expect(mockLinkGitHubAccount).not.toHaveBeenCalled();
-    const output = loggerOutput(mockLogger.error);
+    const output = spyOutput(errorSpy);
     expect(output).toContain("HTTPS");
     expect(output).toContain("localhost");
   });
@@ -985,7 +936,6 @@ describe("index.ts command dispatch", () => {
         errorCategory: "unknown",
         timing: expect.objectContaining({ totalMs: expect.any(Number) }),
       }),
-      expect.anything(),
     );
   });
 
@@ -1019,7 +969,6 @@ describe("index.ts command dispatch", () => {
         errorCategory: "unknown",
         timing: expect.objectContaining({ totalMs: expect.any(Number) }),
       }),
-      expect.anything(),
     );
   });
 
@@ -1057,7 +1006,6 @@ describe("index.ts command dispatch", () => {
         errorCategory: "unknown",
         timing: expect.objectContaining({ totalMs: expect.any(Number) }),
       }),
-      expect.anything(),
     );
   });
 
@@ -1127,7 +1075,6 @@ describe("index.ts command dispatch", () => {
         errorCategory: "unknown",
         timing: expect.objectContaining({ totalMs: expect.any(Number) }),
       }),
-      expect.anything(),
     );
   });
 
@@ -1175,7 +1122,6 @@ describe("index.ts command dispatch", () => {
         sourceHandle: "user",
         timing: expect.objectContaining({ parseMs: expect.any(Number), uploadMs: 0, totalMs: expect.any(Number) }),
       }),
-      expect.anything(),
     );
   });
 
@@ -1222,7 +1168,6 @@ describe("index.ts command dispatch", () => {
         sourceHandle: "user",
         timing: expect.objectContaining({ parseMs: expect.any(Number), uploadMs: expect.any(Number), totalMs: expect.any(Number) }),
       }),
-      expect.anything(),
     );
   });
 
@@ -1321,7 +1266,6 @@ describe("index.ts command dispatch", () => {
         sourceHandle: "user",
         timing: expect.objectContaining({ parseMs: expect.any(Number), uploadMs: expect.any(Number), totalMs: expect.any(Number) }),
       }),
-      expect.anything(),
     );
   });
 
@@ -1546,7 +1490,6 @@ describe("index.ts command dispatch", () => {
         success: false,
         errorCategory: "unknown",
       }),
-      { insecure: false },
     );
   });
 
@@ -1630,7 +1573,6 @@ describe("index.ts command dispatch", () => {
         success: false,
         errorCategory: "unknown",
       }),
-      { insecure: false },
     );
     expect(mockExit).toHaveBeenCalledWith(1);
   });
@@ -1644,7 +1586,7 @@ describe("index.ts command dispatch", () => {
 
     await runMain();
 
-    expect(spyOutput(errorSpy)).toContain("Invalid server URL: not a url");
+    expect(spyOutput(errorSpy)).toContain("Invalid server URL.");
     expect(mockExit).toHaveBeenCalledWith(1);
   });
 
@@ -1669,7 +1611,6 @@ describe("index.ts command dispatch", () => {
     expect(mockUnlinkGitHubAccount).toHaveBeenCalledWith({
       serverUrl: "https://chapa.thecreativetoken.com",
       authToken: "tok",
-      insecure: false,
       logger: mockLogger,
     });
     expect(loggerOutput(mockLogger.info)).toContain("Unlinked the second GitHub account from user.");

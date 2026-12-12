@@ -19,7 +19,6 @@ interface ServerOptions {
   serverUrl: string;
   /** Chapa CLI token from `chapa login`, sent as the Bearer token. */
   authToken: string;
-  insecure?: boolean;
   logger?: Logger;
 }
 
@@ -122,7 +121,7 @@ async function callServer(
   body?: JsonObject,
 ): Promise<{ ok: true; status: number; data: JsonObject } | ServerFailure> {
   const url = `${stripTrailingSlashes(opts.serverUrl)}${path}`;
-  opts.logger?.debug(`${method} ${url}`);
+  opts.logger?.debug(`${method} ${path}`);
 
   try {
     const res = await requestJson<unknown>({
@@ -131,9 +130,8 @@ async function callServer(
       token: opts.authToken,
       timeoutMs: 30_000,
       body,
-      insecure: opts.insecure,
     });
-    opts.logger?.debug(`${method} ${url} -> ${res.ok ? res.status : res.status ?? res.category}`);
+    opts.logger?.debug(`${method} ${path} -> ${res.ok ? res.status : res.status ?? res.category}`);
     return res.ok ? { ok: true, status: res.status, data: asObject(res.data) } : toFailure(res);
   } catch (err) {
     return { ok: false, message: `Request failed: ${(err as Error).message}` };

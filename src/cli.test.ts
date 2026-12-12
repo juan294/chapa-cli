@@ -95,14 +95,8 @@ describe("parseArgs", () => {
     expect(args.help).toBe(false);
   });
 
-  it("sets insecure flag when --insecure is passed", () => {
-    const args = parseArgs(["login", "--insecure"]);
-    expect(args.insecure).toBe(true);
-  });
-
-  it("insecure defaults to false", () => {
-    const args = parseArgs(["login"]);
-    expect(args.insecure).toBe(false);
+  it.each(["--insecure", "--insecure=true"])("rejects retired %s with CA instructions", (flag) => {
+    expect(() => parseArgs(["login", flag])).toThrow(/Remove --insecure.*NODE_EXTRA_CA_CERTS/);
   });
 
   it("sets json flag when --json is passed", () => {

@@ -34,7 +34,7 @@ Please include:
 
 - **EMU tokens**: Passed via CLI flags or the `GITHUB_EMU_TOKEN` environment variable. They are never stored to disk by the CLI.
 - **Personal auth tokens**: Stored in `~/.chapa/credentials.json`. Ensure this file has appropriate permissions (the CLI creates it with user-only access).
-- **`--insecure` flag**: Disables TLS certificate verification. Only use this when behind corporate TLS-intercepting proxies. Never use it on untrusted networks.
+- **TLS verification**. Remove the retired `--insecure` flag and unset `NODE_TLS_REJECT_UNAUTHORIZED` if it disables verification. For a private CA, set `NODE_EXTRA_CA_CERTS` to your organization’s trusted PEM file before starting a new process. See [corporate networks](docs/user-guide.md#corporate-networks).
 - **Environment variables**: Prefer `GITHUB_EMU_TOKEN` over `--emu-token` in shared environments to avoid tokens appearing in shell history.
 
 ## Security Considerations for Contributors
@@ -42,7 +42,7 @@ Please include:
 - Never commit tokens, credentials, or secrets
 - Do not add dependencies without careful review — this project bundles all dependencies into the build (zero npm runtime deps)
 - Be cautious with user input handling in CLI argument parsing
-- Ensure any network requests respect the TLS configuration flags
+- Verify certificates and hostnames for all HTTPS requests, including detached background work. Allow HTTP only for loopback development.
 
 ## Disclosure Policy
 

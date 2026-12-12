@@ -11,7 +11,6 @@ Authenticate with the Chapa server. Opens a browser window where you approve the
 ```bash
 chapa login
 chapa login --server http://localhost:3001  # local dev
-chapa login --insecure                       # corporate TLS interception
 chapa login --verbose                        # debug polling
 ```
 
@@ -94,28 +93,24 @@ chapa unlink --json
 | `--server <url>` | Chapa server URL. HTTPS is required except for local loopback URLs such as `http://localhost:3001`. |
 | `--verbose` | Show debug output, timings, and request status on stderr. Tokens are never printed. |
 | `--json` | Output structured results on stdout. Can be combined with `--verbose`. |
-| `--insecure` | Skip TLS certificate verification |
 | `--version`, `-v` | Show version number |
 | `--help`, `-h` | Show help message |
 
 ## Corporate networks
 
-Many corporate networks use TLS interception (MITM proxies). If you see errors like:
+**Compatibility change.** Remove `--insecure` from commands and scripts. Every command rejects it before opening a browser, reading credentials or sending data. Remote commands also reject `NODE_TLS_REJECT_UNAUTHORIZED=0`. These usage errors exit with status 1. With `--json`, read `success: false`, `code: "TLS_USAGE"` and the repair instructions in `error` on stdout.
 
-- `UNABLE_TO_VERIFY_LEAF_SIGNATURE`
-- `SELF_SIGNED_CERT_IN_CHAIN`
-- `self-signed certificate in certificate chain`
-
-Use the `--insecure` flag:
+If your organization uses a private certificate authority (CA), get its trusted PEM file from your IT team. In a POSIX shell, substitute the verified file path and start a new Chapa process.
 
 ```bash
-chapa login --insecure
-chapa merge --emu-handle your-emu --insecure
+unset NODE_TLS_REJECT_UNAUTHORIZED
+export NODE_EXTRA_CA_CERTS="$HOME/certs/organization-ca.pem"
+chapa login
 ```
 
-This disables TLS certificate verification for the CLI session only.
+Node loads additional CAs at startup. Keep the setting for other Chapa commands in that shell. Background requests inherit it. Check the server address for a hostname mismatch. For an expired certificate, check your clock and ask the server operator to renew the certificate. Retry only after correcting the cause.
 
-`--insecure` does **not** allow plain HTTP servers. For token-bearing requests, the CLI requires HTTPS unless the server is a local loopback URL such as `http://localhost`.
+Use the final HTTPS server URL without embedded credentials, query parameters or fragments. The CLI refuses redirects. Plain HTTP is available only for local development on loopback addresses such as `http://localhost:3001`.
 
 ## EMU token setup
 
@@ -179,7 +174,7 @@ chapa merge --emu-handle your-emu-handle
 | `Try again` (503) | Chapa or GitHub was temporarily unavailable | Run the same command again |
 | `Server returned 410` | An old CLI version | Run `npx chapa-cli@latest merge --emu-handle <handle> --emu-token <token>` |
 | `This Chapa server does not support linking` | The server is older than this CLI | Try again after the server is updated |
-| TLS certificate errors | Corporate TLS interception | Use `--insecure` flag |
+| TLS certificate errors | Untrusted CA, wrong hostname or expired certificate | Follow the [certificate checks and CA setup](#corporate-networks) |
 
 Run with `--verbose` for debug output with timings and request status. Tokens are never printed.
 

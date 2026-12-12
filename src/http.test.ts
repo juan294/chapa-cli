@@ -1,52 +1,57 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { requestJson, requestText } from "./http.js";
 
-describe("requestJson with insecure: true", () => {
+describe("transport trust", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    vi.unstubAllEnvs();
   });
 
-  it("sets NODE_TLS_REJECT_UNAUTHORIZED='0' for the duration of the fetch", async () => {
-    let envDuringFetch: string | undefined;
+  it("rejects inherited disabled verification before preparing headers or body", async () => {
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    vi.stubGlobal("fetch", vi.fn());
+    const body = { toJSON: vi.fn() };
+    const opts = { url: "https://remote.test", token: "test-token", body };
+    for (const result of await Promise.all([requestJson(opts), requestText(opts)])) {
+      expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/NODE_TLS_REJECT_UNAUTHORIZED.*NODE_EXTRA_CA_CERTS/) });
+    }
+    expect(body.toJSON).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBe("0");
+  });
+
+  it("blocks non-loopback HTTP, embedded credentials and invalid targets even without a token", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    for (const url of ["http://localhost.example.com", "https://user:pass@remote.test", "ftp://localhost", "bad"]) {
+      const result = await requestJson({ url, body: { data: "test" } });
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).not.toContain("pass");
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps local HTTP development separate and prevents POST redirects", async () => {
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+    const url = "http://127.0.0.1:3000";
+    expect((await requestJson({ url, token: "tok", method: "POST" })).ok).toBe(true);
+    expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ redirect: "error" }));
+  });
+
+  it.each([undefined, "1"])("leaves verification unchanged during concurrent requests with setting %s", async (value) => {
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", value);
+    const observed: Array<string | undefined> = [];
     vi.stubGlobal("fetch", vi.fn(async () => {
-      envDuringFetch = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-      return new Response("{}", { status: 200 });
+      observed.push(process.env.NODE_TLS_REJECT_UNAUTHORIZED);
+      await Promise.resolve();
+      observed.push(process.env.NODE_TLS_REJECT_UNAUTHORIZED);
+      return new Response("{}");
     }));
-
-    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    await requestJson({ url: "https://x.test", insecure: true });
-
-    expect(envDuringFetch).toBe("0");
-    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
-  });
-
-  it("restores NODE_TLS_REJECT_UNAUTHORIZED after a fetch that throws", async () => {
-    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      throw new Error("network boom");
-    }));
-
-    await requestJson({ url: "https://x.test", insecure: true });
-    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
-  });
-
-  it("preserves a previously-set NODE_TLS_REJECT_UNAUTHORIZED value", async () => {
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "1";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
-
-    await requestJson({ url: "https://x.test", insecure: true });
-    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBe("1");
-  });
-
-  it("does not touch the env when insecure is false/undefined", async () => {
-    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
-      return new Response("{}", { status: 200 });
-    }));
-    await requestJson({ url: "https://x.test" });
-    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBeUndefined();
+    const options = { url: "https://remote.test", insecure: true }; // stale caller
+    const results = await Promise.all([requestJson(options), requestText({ url: options.url })]);
+    expect(results.map((result) => result.ok)).toEqual([true, true]);
+    expect(observed).toEqual([value, value, value, value]);
+    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBe(value);
   });
 });
 

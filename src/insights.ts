@@ -329,7 +329,6 @@ interface InsightsUploadOptions {
   token: string;
   serverUrl: string;
   logger?: Logger;
-  insecure?: boolean;
 }
 
 interface InsightsUploadResult {
@@ -364,7 +363,6 @@ export async function uploadInsights(
         "Content-Type": "application/json",
       },
       body: payload,
-      insecure: opts.insecure,
     });
 
     if (!res.ok) {
@@ -427,14 +425,13 @@ export async function triggerRecalculate(
   }
 }
 
-export function queueRecalculate(serverUrl: string, token: string, opts?: { insecure?: boolean }): void {
+export function queueRecalculate(serverUrl: string, token: string): void {
   const baseUrl = stripTrailingSlashes(serverUrl);
 
   spawnDetachedPost({
     url: `${baseUrl}/api/recalculate`,
     timeoutMs: 30_000,
     token,
-    insecure: opts?.insecure,
   });
 }
 

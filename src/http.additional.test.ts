@@ -7,14 +7,14 @@ afterEach(() => {
   vi.doUnmock("./shared.js");
 });
 
-describe("isLocalUrl catch branch (http.ts:119)", () => {
+describe("URL validation", () => {
   it("treats an unparseable URL as non-local and refuses credentials", async () => {
     const { requestJson } = await import("./http.js");
     const result = await requestJson({ url: "not-a-valid-url", token: "tok" });
     expect(result).toEqual({
       ok: false,
       category: "network",
-      message: "Refusing to send credentials over non-HTTPS connection.",
+      message: "Invalid server URL.",
     });
   });
 });

@@ -1,3 +1,4 @@
+import { serverTrustError } from "./trust.js";
 import { spawn } from "node:child_process";
 
 interface DetachedPostOptions {
@@ -5,7 +6,6 @@ interface DetachedPostOptions {
   timeoutMs: number;
   token?: string;
   url: string;
-  insecure?: boolean;
 }
 
 const DETACHED_POST_SCRIPT = `
@@ -13,14 +13,9 @@ const url = process.env.CHAPA_BG_URL;
 const timeoutMs = Number(process.env.CHAPA_BG_TIMEOUT_MS ?? "0");
 const token = process.env.CHAPA_BG_TOKEN || "";
 const rawBody = process.env.CHAPA_BG_BODY;
-const insecure = process.env.CHAPA_BG_INSECURE === "1";
 
 if (!url) {
   process.exit(0);
-}
-
-if (insecure) {
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 }
 
 const headers = {};
@@ -38,6 +33,7 @@ if (token) {
 try {
   await fetch(url, {
     method: "POST",
+    redirect: "error",
     headers,
     body,
     signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined,
@@ -74,9 +70,9 @@ export function spawnDetachedPost({
   timeoutMs,
   token,
   url,
-  insecure,
 }: DetachedPostOptions): void {
   try {
+    if (serverTrustError(url)) return;
     const child = spawn(
       process.execPath,
       ["--input-type=module", "--eval", DETACHED_POST_SCRIPT],
@@ -87,7 +83,6 @@ export function spawnDetachedPost({
           CHAPA_BG_TIMEOUT_MS: String(timeoutMs),
           CHAPA_BG_TOKEN: token ?? "",
           CHAPA_BG_URL: url,
-          CHAPA_BG_INSECURE: insecure ? "1" : "",
         }),
         stdio: "ignore",
       },
