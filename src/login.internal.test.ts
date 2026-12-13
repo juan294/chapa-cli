@@ -187,7 +187,24 @@ describe("login internals", () => {
     errorSpy.mockRestore();
   });
 
-  it("suggests --insecure even when the TLS failure has no detail field", async () => {
+  it("still reports a certificate error after an HTTP error and omits peer details", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockRequestJson
+      .mockResolvedValueOnce({ ok: false, category: "http", status: 503 })
+      .mockResolvedValueOnce({ ok: false, category: "network", message: "private-name", chain: "ERR_TLS_CERT_ALTNAME_INVALID" })
+      .mockResolvedValueOnce({ ok: true, data: { status: "approved", token: "tok", handle: "fixture" } });
+    const promise = login("https://example.com");
+    await advancePoll();
+    await advancePoll();
+    await advancePoll();
+    await promise;
+    const output = errorSpy.mock.calls.flat().join(" ");
+    expect(output).toContain("hostname mismatch");
+    expect(output).not.toContain("private-name");
+    errorSpy.mockRestore();
+  });
+
+  it("explains trusted CA setup even when the TLS failure has no detail field", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     mockRequestJson
       .mockResolvedValueOnce({
@@ -206,8 +223,8 @@ describe("login internals", () => {
     await advancePoll();
     await promise;
 
-    expect(errorSpy.mock.calls.map(([msg]) => String(msg)).join("\n")).toContain("network error");
-    expect(errorSpy.mock.calls.map(([msg]) => String(msg)).join("\n")).toContain("--insecure");
+    expect(errorSpy.mock.calls.map(([msg]) => String(msg)).join("\n")).toContain("self-signed certificate");
+    expect(errorSpy.mock.calls.map(([msg]) => String(msg)).join("\n")).toContain("NODE_EXTRA_CA_CERTS");
     errorSpy.mockRestore();
   });
 
@@ -253,7 +270,7 @@ describe("assertHttpsServerUrl guard (via login)", () => {
 
   // Line 136: invalid URL throws before any polling
   it("throws on an unparseable server URL", async () => {
-    await expect(login("not-a-valid-url")).rejects.toThrow("Invalid server URL: not-a-valid-url");
+    await expect(login("not-a-valid-url")).rejects.toThrow("Invalid server URL.");
     expect(mockRequestJson).not.toHaveBeenCalled();
   });
 

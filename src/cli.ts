@@ -1,4 +1,5 @@
 import { parseArgs as nodeParseArgs } from "node:util";
+import { CA_SETUP, TlsUsageError } from "./trust.js";
 
 export const DEFAULT_SERVER = "https://chapa.thecreativetoken.com";
 
@@ -14,7 +15,6 @@ export interface CliArgs {
   serverExplicit: boolean;
   verbose: boolean;
   json: boolean;
-  insecure: boolean;
   version: boolean;
   help: boolean;
 }
@@ -71,6 +71,9 @@ function extractCommand(argv: string[]): {
 }
 
 export function parseArgs(argv: string[]): CliArgs {
+  if (argv.some(arg => arg === "--insecure" || arg.startsWith("--insecure="))) {
+    throw new TlsUsageError("Remove --insecure. Chapa requires TLS verification. " + CA_SETUP);
+  }
   const { command, unknownCommand, flagArgs } = extractCommand(argv);
 
   const { values } = nodeParseArgs({
@@ -84,7 +87,6 @@ export function parseArgs(argv: string[]): CliArgs {
       server: { type: "string", default: DEFAULT_SERVER },
       verbose: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
-      insecure: { type: "boolean", default: false },
       version: { type: "boolean", short: "v", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -103,7 +105,6 @@ export function parseArgs(argv: string[]): CliArgs {
     serverExplicit: argv.some(a => a === "--server" || a.startsWith("--server=")),
     verbose: (values.verbose as boolean) ?? false,
     json: (values.json as boolean) ?? false,
-    insecure: (values.insecure as boolean) ?? false,
     version: (values.version as boolean) ?? false,
     help: (values.help as boolean) ?? false,
   };

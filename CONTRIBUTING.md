@@ -31,7 +31,7 @@ Thanks for your interest in contributing! This project was extracted from the ma
    pnpm install
    ```
 
-3. Run tests to verify everything works:
+3. Make sure `openssl` is on your path. The TLS tests create short-lived test certificates in a temporary directory and listen on loopback only. Run the tests.
 
    ```bash
    pnpm test

@@ -128,6 +128,10 @@ describe("linkGitHubAccount", () => {
 
     await linkGitHubAccount(linkOptions({ logger }));
 
+    const rejected = await linkGitHubAccount(linkOptions({ logger, serverUrl: "https://user:hidden@remote.test" }));
+    expect(rejected.ok).toBe(false);
+    expect(mockFetch).toHaveBeenCalledOnce();
+    expect(lines.join("\n")).not.toContain("hidden");
     expect(lines.join("\n")).not.toContain(EMU_TOKEN);
   });
 

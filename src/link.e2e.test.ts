@@ -7,12 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * process are replaced.
  */
 
+const mockDeleteConfig = vi.hoisted(() => vi.fn());
 const mockLoadConfig = vi.hoisted(() => vi.fn());
 const mockSpawnDetachedPost = vi.hoisted(() => vi.fn());
 
 vi.mock("./config.js", () => ({
   loadConfig: mockLoadConfig,
-  deleteConfig: vi.fn(),
+  deleteConfig: mockDeleteConfig,
 }));
 vi.mock("./background.js", () => ({ spawnDetachedPost: mockSpawnDetachedPost }));
 
@@ -83,6 +84,7 @@ beforeEach(() => {
   vi.resetModules();
   mockFetch.mockReset();
   mockSpawnDetachedPost.mockReset();
+  mockDeleteConfig.mockReset();
   mockLoadConfig.mockReset();
   mockLoadConfig.mockReturnValue({ token: CLI_TOKEN, handle: "juan294", server: SERVER });
   vi.stubGlobal("fetch", mockFetch);
@@ -641,5 +643,55 @@ describe("chapa unlink", () => {
     await runCli(["--help"], outputSeen);
 
     expect(allOutput()).toContain("chapa unlink");
+  });
+});
+
+describe("TLS usage errors", () => {
+  it.each(["", "https://name:hidden@remote.test", "https://remote.test/?access_token=hidden", "https://remote.test/#hidden"])("rejects unsafe saved server %s without printing it", async (server) => {
+    mockLoadConfig.mockReturnValue({ token: CLI_TOKEN, handle: "fixture", server });
+    await runCli(mergeArgs("--verbose", "--json"), () => true);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(allOutput()).not.toContain("hidden");
+    expect(stdoutJson()).toMatchObject({ success: false, code: "TLS_USAGE" });
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockSpawnDetachedPost).not.toHaveBeenCalled();
+  });
+
+  it("checks an explicit server before loading saved credentials", async () => {
+    await runCli(mergeArgs("--server", "http://remote.test"), () => true);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(allOutput()).toContain("HTTPS");
+    expect(mockLoadConfig).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockSpawnDetachedPost).not.toHaveBeenCalled();
+  });
+
+
+  it.each(["login", "logout", "merge", "unlink", "insights", "--help", "--version"])("rejects --insecure for %s before any side effects", async (command) => {
+    await runCli([command, "--insecure", "--token", CLI_TOKEN], () => true);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(mockDeleteConfig).not.toHaveBeenCalled();
+    expect(allOutput()).toMatch(/Remove --insecure.*NODE_EXTRA_CA_CERTS/);
+    expect(allOutput()).not.toContain(CLI_TOKEN);
+    expect(mockLoadConfig).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockSpawnDetachedPost).not.toHaveBeenCalled();
+  });
+
+  it.each(["--insecure", "NODE_TLS_REJECT_UNAUTHORIZED"])("returns a single JSON usage error for %s", async (setting) => {
+    const extra = setting === "--insecure" ? [setting] : [];
+    if (!extra.length) vi.stubEnv(setting, "0");
+    try {
+      await runCli(mergeArgs("--json", ...extra), () => true);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(stdoutJson()).toMatchObject({ success: false, code: "TLS_USAGE", error: expect.stringContaining(setting) });
+      expect(allOutput()).toContain("NODE_EXTRA_CA_CERTS");
+      expect(allOutput()).not.toContain(EMU_TOKEN);
+      expect(mockLoadConfig).not.toHaveBeenCalled();
+      expect(mockFetch).not.toHaveBeenCalled();
+      expect(mockSpawnDetachedPost).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-13
+
+### Security
+
+- Chapa verifies certificates and hostnames for HTTPS requests, including background recalculation and telemetry. It rejects disabled verification and refuses redirects.
+- Chapa checks saved server addresses before use. It rejects embedded credentials, query strings and fragments. Plain HTTP remains available for local loopback development.
+
+### Breaking change
+
+- Remove `--insecure` from commands and scripts. It now exits with status 1 before dispatch. With `--json`, the error code is `TLS_USAGE`.
+- Unset `NODE_TLS_REJECT_UNAUTHORIZED` if it is set to `0`. For a private certificate authority, set `NODE_EXTRA_CA_CERTS` to the trusted PEM file before starting a new Chapa process. Use the final HTTPS server address.
+
 ## [0.7.1] - 2026-12-09
 
 ### Fixed
@@ -254,7 +266,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI/CD pipeline with Node 18/20/22 matrix testing
 - Automated npm publishing on version bump
 
-[Unreleased]: https://github.com/juan294/chapa-cli/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/juan294/chapa-cli/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/juan294/chapa-cli/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/juan294/chapa-cli/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/juan294/chapa-cli/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/juan294/chapa-cli/compare/v0.5.0...v0.6.0

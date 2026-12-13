@@ -67,26 +67,41 @@ describe("spawnDetachedPost env isolation", () => {
     }
   });
 
-  it("always sets CHAPA_BG_URL, CHAPA_BG_TIMEOUT_MS, CHAPA_BG_TOKEN, CHAPA_BG_BODY, CHAPA_BG_INSECURE", () => {
-    spawnDetachedPost({
-      url: "https://chapa.test/api/telemetry",
-      timeoutMs: 5000,
-      body: { hello: "world" },
-      token: "chapa-token",
-      insecure: true,
-    });
-    const env = getChildEnv();
-    expect(env!.CHAPA_BG_URL).toBe("https://chapa.test/api/telemetry");
-    expect(env!.CHAPA_BG_TIMEOUT_MS).toBe("5000");
-    expect(env!.CHAPA_BG_TOKEN).toBe("chapa-token");
-    expect(env!.CHAPA_BG_BODY).toBe(JSON.stringify({ hello: "world" }));
-    expect(env!.CHAPA_BG_INSECURE).toBe("1");
+  it("sends the POST fields without inheriting a TLS bypass", () => {
+    vi.stubEnv("CHAPA_BG_INSECURE", "1");
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "1");
+    try {
+      spawnDetachedPost({
+        url: "https://chapa.test/api/recalculate",
+        timeoutMs: 5000,
+        body: { hello: "world" },
+        token: "chapa-token",
+      });
+      const env = getChildEnv();
+      expect(env).toMatchObject({
+        CHAPA_BG_URL: "https://chapa.test/api/recalculate",
+        CHAPA_BG_TIMEOUT_MS: "5000",
+        CHAPA_BG_TOKEN: "chapa-token",
+        CHAPA_BG_BODY: JSON.stringify({ hello: "world" }),
+      });
+      expect(env).not.toHaveProperty("CHAPA_BG_INSECURE");
+      expect(env).not.toHaveProperty("NODE_TLS_REJECT_UNAUTHORIZED");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
-  it("sets CHAPA_BG_INSECURE to empty string when insecure is false/undefined", () => {
-    spawnDetachedPost({ url: "https://x.test", timeoutMs: 1000 });
-    const env = getChildEnv();
-    expect(env!.CHAPA_BG_INSECURE).toBe("");
+  it("drops unsafe background work before starting any child", () => {
+    for (const url of ["http://remote.test", "https://user:pass@remote.test", "file:///tmp/test"]) {
+      spawnDetachedPost({ url, token: "synthetic", timeoutMs: 1000 });
+    }
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    try {
+      spawnDetachedPost({ url: "https://remote.test", body: { telemetry: true }, timeoutMs: 1000 });
+      expect(mockSpawn).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("sets CHAPA_BG_BODY to empty string when body is undefined", () => {

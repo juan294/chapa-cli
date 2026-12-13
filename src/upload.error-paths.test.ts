@@ -82,14 +82,13 @@ describe("upload catch paths", () => {
     );
   });
 
-  it("passes insecure background recalculation requests through to the detached post helper", () => {
-    queueRecalculate("https://example.com/", "token", { insecure: true });
+  it("passes only the target, timeout and token for detached recalculation", () => {
+    queueRecalculate("https://example.com/", "token");
 
     expect(mockSpawnDetachedPost).toHaveBeenCalledWith({
       url: "https://example.com/api/recalculate",
       timeoutMs: 30_000,
       token: "token",
-      insecure: true,
     });
   });
 
